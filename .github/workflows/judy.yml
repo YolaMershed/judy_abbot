@@ -1,0 +1,69 @@
+# Runs Judy_Abbot every hour on GitHub's servers (no computer of yours needed).
+# State (the SQLite database) lives on the `data` branch, which is rewritten as a single
+# commit each run so the repository does not grow.
+name: Judy_Abbot hourly
+
+on:
+  schedule:
+    - cron: "7 * * * *"      # every hour at :07 UTC (GitHub may start a few minutes late)
+  workflow_dispatch:         # "Run workflow" button for a manual test
+
+permissions:
+  contents: write            # to save the database to the `data` branch
+
+concurrency:
+  group: judy
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Dubai             # "local time" for the briefing hour and Arabic dates
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore the database
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch --depth=1 origin data
+            mkdir -p data
+            git show FETCH_HEAD:judy_abbot.db > data/judy_abbot.db
+            echo "Database restored: $(du -h data/judy_abbot.db | cut -f1)"
+          else
+            echo "No saved database yet - starting empty."
+          fi
+
+      - name: Run Judy_Abbot (collect, alerts, daily briefing)
+        run: python main.py run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Save the database
+        if: always()         # even after a failure: messages may already have been sent
+        run: |
+          [ -f data/judy_abbot.db ] || exit 0
+          python - <<'PY'
+          import sqlite3
+          src = sqlite3.connect("data/judy_abbot.db")
+          dst = sqlite3.connect("/tmp/judy_abbot.db")
+          src.backup(dst); dst.close(); src.close()
+          PY
+          rm -rf /tmp/state && mkdir /tmp/state
+          cp /tmp/judy_abbot.db /tmp/state/judy_abbot.db
+          cd /tmp/state
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add judy_abbot.db
+          git commit -q -m "state $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

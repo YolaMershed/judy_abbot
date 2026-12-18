@@ -1,0 +1,175 @@
+# Judy_Abbot relevance scoring - edit freely, then run:  python main.py score --all
+#
+# How an item's score is computed (fully local, no AI):
+#   score = category base
+#         + for each topic that matches: weight (match in title) or weight/2 (summary only)
+#         - for each penalty that matches: its weight
+#   (never below 0; each topic or penalty counts at most once;
+#    summary-only points are capped by max_summary_points so long abstracts
+#    cannot outrank a precise title)
+#
+# Keyword matching:
+#   - case-insensitive, whole words only ("rag" does not match "drag")
+#   - plurals are automatic ("agent" also matches "agents")
+#   - phrases are allowed ("speculative decoding")
+#   - "patterns" are optional Python regular expressions for advanced cases
+
+[scoring]
+max_summary_points = 8
+
+# Short Arabic explanations for items in briefings/alerts (Gemini API, FREE tier).
+# Needs GEMINI_API_KEY in .env. Only public feed text is sent to the model.
+# Set enabled = false to send titles only.
+[ai]
+enabled = true
+model = "gemini-3.8-flash"                 # better Arabic writing (free tier)
+fallback_model = "gemini-3.5-flash-lite"   # used if the main model is busy or fails
+
+# Daily Telegram briefing:  python main.py briefing
+[briefing]
+hours = 72            # look back this many hours (covers weekends; items are never sent twice)
+max_items = 8        # items per briefing: 3 detailed + 5 short (fits one Telegram message)
+max_per_source = 3    # keeps high-volume feeds (arXiv) from filling the briefing
+min_score = 12        # ignore weaker items
+send_after_hour = 8   # local time: the hourly `run` sends the briefing at the first run after this
+# At most one briefing per calendar day (manual `briefing --force` overrides).
+# Qualifying items that don't fit are marked as covered (still visible via `top`).
+
+# Urgent alerts (checked by:  python main.py run  or  python main.py alerts)
+[alerts]
+hours = 24            # only recent items can trigger an alert
+min_score = 25        # only very relevant items
+max_per_run = 3       # never more than 3 alerts per check
+
+# Base score per source category (official, low-volume sources get more).
+[categories]
+lab_blog = 8
+engineering_blog = 5
+research = 0
+release = 6
+model_hub = 8         # trending models on Hugging Face
+newsletter = 5
+news = 3
+community = 0         # Hacker News: only AI-related stories score via topics
+general = 0
+
+# ---------- Topics (your interests) ----------
+
+[[topics]]
+name = "model_releases"
+weight = 10
+keywords = ["introducing", "launch", "new model", "open model", "open-weight", "open weights",
+            "gpt-", "gemini", "claude", "llama", "qwen", "mistral", "deepseek",
+            "gemma", "phi-", "nemotron", "granite"]
+# Parameter counts like "501B", "7B", "1.5B" (but not money such as "$20B")
+patterns = ['(?<!\$)\b\d+(\.\d+)?b\b']
+
+# Weight 0: adds no points, it only tags items that announce something new.
+# Used to fill the "new models & releases" section of the briefing.
+[[topics]]
+name = "release_announcement"
+weight = 0
+keywords = ["introducing", "introduces", "launch", "launches", "launched", "release", "released",
+            "releases", "now available", "available now", "new model", "open-weight",
+            "open weights", "welcome", "announcing", "announces", "unveils", "debuts"]
+# A model size in the title ("Edge0-145B", "3B and 8B") usually means a model release.
+patterns = ['(?<!\$)\b\d+(\.\d+)?b\b']
+
+[[topics]]
+name = "inference_optimization"
+weight = 9
+keywords = ["inference", "latency", "throughput", "kv cache", "kv-cache", "quantization",
+            "quantized", "speculative decoding", "batching", "flashattention",
+            "flash attention", "vllm", "tensorrt", "serving", "fp8", "int4", "int8",
+            "memory footprint", "prefill", "decoding speed"]
+
+[[topics]]
+name = "token_cost"
+weight = 9
+keywords = ["token cost", "cost per token", "pricing", "cheaper", "cost-efficient",
+            "cost efficiency", "cost reduction", "prompt caching", "context caching",
+            "token usage", "token efficiency", "tokenizer", "token budget"]
+
+[[topics]]
+name = "agents"
+weight = 8
+keywords = ["agent", "agentic", "tool use", "tool calling", "function calling",
+            "multi-agent", "mcp", "model context protocol", "computer use"]
+
+[[topics]]
+name = "architecture_training"
+weight = 8
+keywords = ["transformer", "attention", "mixture of experts", "mixture-of-experts", "moe",
+            "state space model", "mamba", "pretraining", "pre-training", "fine-tuning",
+            "finetuning", "rlhf", "dpo", "reinforcement learning", "distillation",
+            "scaling law", "lora", "reasoning model"]
+
+[[topics]]
+name = "explainable_ai"
+weight = 10
+keywords = ["explainable", "explainability", "interpretability", "interpretable", "xai",
+            "shap", "lime", "shapley", "feature attribution", "saliency",
+            "mechanistic interpretability"]
+
+[[topics]]
+name = "rag_retrieval"
+weight = 8
+keywords = ["rag", "retrieval", "retrieval-augmented", "embedding", "vector search",
+            "vector database", "reranking", "reranker", "semantic search"]
+
+[[topics]]
+name = "evaluation"
+weight = 7
+keywords = ["benchmark", "evaluation", "eval", "leaderboard", "swe-bench", "mmlu",
+            "llm-as-a-judge"]
+
+[[topics]]
+name = "optimization_solvers"
+weight = 8
+keywords = ["solver", "mixed-integer", "milp", "linear programming",
+            "combinatorial optimization", "constraint programming", "gurobi", "or-tools"]
+
+[[topics]]
+name = "open_weight_deployment"
+weight = 7
+keywords = ["open source", "open-source", "open-sourced", "gguf", "llama.cpp", "ollama",
+            "on-device", "self-host", "self-hosted", "local deployment"]
+
+[[topics]]
+name = "apis_sdks"
+weight = 6
+keywords = ["api", "sdk", "deprecation", "deprecated", "breaking change", "changelog"]
+
+[[topics]]
+name = "ml_data_science"
+weight = 5
+keywords = ["machine learning", "data science", "tabular", "gradient boosting", "xgboost",
+            "lightgbm", "scikit-learn", "time series", "forecasting"]
+
+[[topics]]
+name = "python_ecosystem"   # new Python versions, libraries and tools
+weight = 6
+keywords = ["python", "pandas", "polars", "numpy", "pytorch", "jax", "pip", "pypi", "uv",
+            "jupyter", "notebook", "dataframe", "sdk", "library", "package"]
+
+# ---------- Penalties ----------
+# match_in = "title" (default), "summary", or "both"
+
+[[penalties]]
+name = "arxiv_replacement"   # a revised old paper, not new research
+weight = 15
+match_in = "summary"
+patterns = ['Announce Type:\s*replace']
+
+[[penalties]]
+name = "customer_story"
+weight = 8
+keywords = ["customer story", "case study", "partners with", "partnership", "webinar",
+            "event recap", "hiring"]
+patterns = ['^how .+ (is|are) (using|building|uses)']
+
+[[penalties]]
+name = "pre_release"
+weight = 6
+# Matches "v0.32.1rc0", "1.0-beta", "2.0.dev3". (?<![a-z]) = not preceded by a letter.
+patterns = ['(?<![a-z])(rc|alpha|beta|dev)\d*\b']

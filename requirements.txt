@@ -1,0 +1,4 @@
+# No external dependencies.
+# Phase 2 (news collector) uses only the Python standard library:
+# urllib, xml.etree, sqlite3, tomllib, html.parser, email.utils.
+# Requires Python 3.11+ (for tomllib).

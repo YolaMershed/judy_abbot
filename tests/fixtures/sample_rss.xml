@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Example AI Lab</title>
+    <link>https://example.com/</link>
+    <description>Sample feed used by tests</description>
+
+    <!-- 1. Complete, normal item -->
+    <item>
+      <title>Introducing Model X &amp; Faster Inference</title>
+      <link>https://example.com/news/model-x/?utm_source=rss&amp;utm_medium=feed</link>
+      <guid isPermaLink="false">example-1001</guid>
+      <description>&lt;p&gt;Model X cuts &lt;b&gt;latency&lt;/b&gt; by 40%.&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;</description>
+      <dc:creator>Research Team</dc:creator>
+      <pubDate>Tue, 15 Oct 2024 14:30:00 +0200</pubDate>
+    </item>
+
+    <!-- 2. No publication date: must stay None, never collection time -->
+    <item>
+      <title>Undated post</title>
+      <link>https://example.com/news/undated</link>
+      <guid>example-1002</guid>
+    </item>
+
+    <!-- 3. Unparseable date, relative link, no guid -->
+    <item>
+      <title>Relative link post</title>
+      <link>/news/relative</link>
+      <pubDate>sometime last week</pubDate>
+    </item>
+
+    <!-- 4. No title and no link: unusable, must be skipped -->
+    <item>
+      <description>Orphan description with nothing else</description>
+    </item>
+
+    <!-- 5. Same article as item 1 under another guid: duplicate by canonical URL -->
+    <item>
+      <title>Introducing Model X (repost)</title>
+      <link>https://EXAMPLE.com/news/model-x#comments</link>
+      <guid>example-1001-repost</guid>
+      <pubDate>Wed, 16 Oct 2024 09:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

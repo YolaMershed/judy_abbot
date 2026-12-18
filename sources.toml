@@ -1,0 +1,327 @@
+# Judy_Abbot news sources.
+#
+# Each [[sources]] block is one RSS/Atom feed.
+#   id        unique, short, snake_case (used in the database - do not rename casually)
+#   name      human-readable name
+#   url       the feed URL (RSS or Atom)
+#   category  free-form label, e.g. lab_blog, research, release, engineering_blog
+#   enabled   set to false to keep a source in the file but skip it
+#   short_name   (optional) shown before release titles: "vLLM" + "v0.32.0"
+#   about        (optional) one-line Arabic description shown with each item
+#   type         (optional) "feed" (default, RSS/Atom), "hf_trending_models", "hf_daily_papers"
+#
+# To add a source: copy a block, change the values, then test it with:
+#   python main.py collect --dry-run --source <id>
+
+# ---------- AI lab & research blogs (official) ----------
+
+[[sources]]
+id = "openai_news"
+short_name = "OpenAI"
+name = "OpenAI News"
+url = "https://openai.com/news/rss.xml"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "google_deepmind_blog"
+short_name = "Google DeepMind"
+name = "Google DeepMind Blog"
+url = "https://deepmind.google/blog/rss.xml"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "google_research_blog"
+short_name = "Google Research"
+name = "Google Research Blog"
+url = "https://research.google/blog/rss/"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "huggingface_blog"
+short_name = "Hugging Face"
+name = "Hugging Face Blog"
+url = "https://huggingface.co/blog/feed.xml"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "microsoft_research_blog"
+short_name = "Microsoft Research"
+name = "Microsoft Research Blog"
+url = "https://www.microsoft.com/en-us/research/feed/"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "nvidia_developer_blog"
+short_name = "NVIDIA"
+name = "NVIDIA Technical Blog"
+url = "https://developer.nvidia.com/blog/feed"
+category = "engineering_blog"
+enabled = true
+
+[[sources]]
+id = "mistral_news"
+short_name = "Mistral"
+name = "Mistral AI News"
+url = "https://mistral.ai/rss.xml"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "apple_ml"
+short_name = "Apple ML"
+name = "Apple Machine Learning Research"
+url = "https://machinelearning.apple.com/rss.xml"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "bair_blog"
+short_name = "BAIR (Berkeley)"
+name = "Berkeley AI Research (BAIR) Blog"
+url = "https://bair.berkeley.edu/blog/feed.xml"
+category = "lab_blog"
+enabled = true
+
+[[sources]]
+id = "aws_ml_blog"
+short_name = "AWS"
+name = "AWS Machine Learning Blog"
+url = "https://aws.amazon.com/blogs/machine-learning/feed/"
+category = "engineering_blog"
+enabled = true
+
+# ---------- New models & what the community is talking about ----------
+# These catch releases from labs we don't follow directly (e.g. a new startup's model).
+
+[[sources]]
+id = "hf_trending_models"
+short_name = "Hugging Face"
+name = "Hugging Face Trending Models"
+url = "https://huggingface.co/api/models?sort=trendingScore&limit=20"
+type = "hf_trending_models"
+category = "model_hub"
+enabled = true
+about = "نموذج رائج حالياً على Hugging Face، أكبر منصة لمشاركة النماذج المفتوحة."
+
+[[sources]]
+id = "hf_daily_papers"
+short_name = "HF Papers"
+name = "Hugging Face Daily Papers"
+url = "https://huggingface.co/api/daily_papers?limit=30"
+type = "hf_daily_papers"
+category = "research"
+enabled = true
+about = "ورقة اختارها مجتمع Hugging Face ضمن أبرز أوراق اليوم (غالباً preprint لم يُراجع بعد)."
+
+[[sources]]
+id = "hn_popular"
+short_name = "Hacker News"
+name = "Hacker News (150+ points)"
+url = "https://hnrss.org/newest?points=150"
+category = "community"
+enabled = true
+about = "موضوع حصل على تفاعل كبير في Hacker News، مجتمع المطورين الأشهر؛ الرابط للمقال الأصلي."
+
+# ---------- Newsletters & AI news ----------
+
+[[sources]]
+id = "simon_willison"
+short_name = "Simon Willison"
+name = "Simon Willison's Weblog"
+url = "https://simonwillison.net/atom/everything/"
+category = "newsletter"
+enabled = true
+about = "مدونة مطوّر معروف يجرّب النماذج والأدوات الجديدة بسرعة ويكتب عنها عملياً."
+
+[[sources]]
+id = "thursdai"
+short_name = "ThursdAI"
+name = "ThursdAI"
+url = "https://sub.thursdai.news/feed"
+category = "newsletter"
+enabled = true
+about = "نشرة أسبوعية تلخّص أهم إصدارات النماذج والأخبار في عالم AI."
+
+[[sources]]
+id = "latent_space"
+short_name = "Latent Space"
+name = "Latent Space (AINews)"
+url = "https://www.latent.space/feed"
+category = "newsletter"
+enabled = true
+about = "نشرة شبه يومية لمهندسي AI تجمع أبرز ما يُتداول في المجتمع."
+
+[[sources]]
+id = "import_ai"
+short_name = "Import AI"
+name = "Import AI (Jack Clark)"
+url = "https://importai.substack.com/feed"
+category = "newsletter"
+enabled = true
+about = "نشرة أسبوعية تحليلية عن أبحاث AI وتأثيرها، يكتبها أحد مؤسسي Anthropic."
+
+[[sources]]
+id = "the_decoder"
+short_name = "The Decoder"
+name = "The Decoder"
+url = "https://the-decoder.com/feed/"
+category = "news"
+enabled = true
+about = "موقع أخبار متخصص في AI (مصدر إعلامي، وليس إعلاناً رسمياً من الشركة)."
+
+# ---------- Research papers (arXiv) ----------
+# arXiv feeds are large (hundreds of papers per day). cs.LG is disabled by
+# default to keep the first runs small; enable it when ranking exists.
+
+[[sources]]
+id = "arxiv_cs_cl"
+short_name = "arXiv"
+name = "arXiv cs.CL (Computation and Language)"
+url = "https://rss.arxiv.org/rss/cs.CL"
+category = "research"
+enabled = true
+about = "ورقة أولية (preprint) على arXiv: لم تمر بالضرورة بمراجعة علمية، فنتائجها ادعاءات الباحثين."
+
+[[sources]]
+id = "arxiv_cs_lg"
+short_name = "arXiv"
+name = "arXiv cs.LG (Machine Learning)"
+url = "https://rss.arxiv.org/rss/cs.LG"
+category = "research"
+enabled = false
+about = "ورقة أولية (preprint) على arXiv: لم تمر بالضرورة بمراجعة علمية، فنتائجها ادعاءات الباحثين."
+
+# ---------- GitHub releases (frameworks & SDKs) ----------
+
+[[sources]]
+id = "gh_transformers"
+name = "GitHub Releases: huggingface/transformers"
+url = "https://github.com/huggingface/transformers/releases.atom"
+category = "release"
+enabled = true
+short_name = "Hugging Face Transformers"
+about = "مكتبة Python الأشهر لتحميل نماذج AI الجاهزة (مثل LLMs) واستخدامها وتدريبها."
+
+[[sources]]
+id = "gh_vllm"
+name = "GitHub Releases: vllm-project/vllm"
+url = "https://github.com/vllm-project/vllm/releases.atom"
+category = "release"
+enabled = true
+short_name = "vLLM"
+about = "مكتبة لتشغيل نماذج اللغة الكبيرة على الخوادم بسرعة وبذاكرة أقل (inference serving)."
+
+[[sources]]
+id = "gh_anthropic_sdk_python"
+name = "GitHub Releases: anthropics/anthropic-sdk-python"
+url = "https://github.com/anthropics/anthropic-sdk-python/releases.atom"
+category = "release"
+enabled = true
+short_name = "Anthropic Python SDK"
+about = "المكتبة الرسمية في Python لاستدعاء نماذج Claude من الكود عبر الـ API."
+
+[[sources]]
+id = "gh_openai_python"
+name = "GitHub Releases: openai/openai-python"
+url = "https://github.com/openai/openai-python/releases.atom"
+category = "release"
+enabled = true
+short_name = "OpenAI Python SDK"
+about = "المكتبة الرسمية في Python لاستدعاء نماذج OpenAI (مثل GPT) من الكود عبر الـ API."
+
+[[sources]]
+id = "gh_shap"
+name = "GitHub Releases: shap/shap"
+url = "https://github.com/shap/shap/releases.atom"
+category = "release"
+enabled = true
+short_name = "SHAP"
+about = "مكتبة لتفسير قرارات نماذج ML (XAI): تحسب مساهمة كل feature في التنبؤ."
+
+# ---------- Python & data-science libraries ----------
+
+[[sources]]
+id = "python_insider"
+name = "Python Insider (official Python blog)"
+url = "https://blog.python.org/feeds/posts/default"
+category = "lab_blog"
+enabled = true
+short_name = "Python.org"
+about = "المدونة الرسمية للغة Python: إصدارات Python الجديدة وميزاتها."
+
+[[sources]]
+id = "gh_pandas"
+name = "GitHub Releases: pandas-dev/pandas"
+url = "https://github.com/pandas-dev/pandas/releases.atom"
+category = "release"
+enabled = true
+short_name = "pandas"
+about = "مكتبة Python الأساسية لتحليل البيانات الجدولية (DataFrames)."
+
+[[sources]]
+id = "gh_polars"
+name = "GitHub Releases: pola-rs/polars"
+url = "https://github.com/pola-rs/polars/releases.atom"
+category = "release"
+enabled = true
+short_name = "Polars"
+about = "بديل أسرع لـ pandas لمعالجة البيانات الجدولية الكبيرة، مكتوب بلغة Rust."
+
+[[sources]]
+id = "gh_sklearn"
+name = "GitHub Releases: scikit-learn/scikit-learn"
+url = "https://github.com/scikit-learn/scikit-learn/releases.atom"
+category = "release"
+enabled = true
+short_name = "scikit-learn"
+about = "المكتبة الأشهر لتعلّم الآلة الكلاسيكي في Python (تصنيف، انحدار، تجميع، تقييم)."
+
+[[sources]]
+id = "gh_numpy"
+name = "GitHub Releases: numpy/numpy"
+url = "https://github.com/numpy/numpy/releases.atom"
+category = "release"
+enabled = true
+short_name = "NumPy"
+about = "أساس الحساب العددي في Python: المصفوفات والعمليات الرياضية السريعة."
+
+[[sources]]
+id = "gh_xgboost"
+name = "GitHub Releases: dmlc/xgboost"
+url = "https://github.com/dmlc/xgboost/releases.atom"
+category = "release"
+enabled = true
+short_name = "XGBoost"
+about = "مكتبة gradient boosting الأشهر للبيانات الجدولية والمسابقات."
+
+[[sources]]
+id = "gh_lightgbm"
+name = "GitHub Releases: microsoft/LightGBM"
+url = "https://github.com/microsoft/LightGBM/releases.atom"
+category = "release"
+enabled = true
+short_name = "LightGBM"
+about = "مكتبة gradient boosting سريعة وخفيفة من Microsoft للبيانات الجدولية."
+
+[[sources]]
+id = "gh_ollama"
+name = "GitHub Releases: ollama/ollama"
+url = "https://github.com/ollama/ollama/releases.atom"
+category = "release"
+enabled = true
+short_name = "Ollama"
+about = "أداة لتشغيل نماذج اللغة المفتوحة محلياً على جهازك بأمر واحد."
+
+[[sources]]
+id = "gh_uv"
+name = "GitHub Releases: astral-sh/uv"
+url = "https://github.com/astral-sh/uv/releases.atom"
+category = "release"
+enabled = true
+short_name = "uv"
+about = "مدير حزم وبيئات Python فائق السرعة (بديل pip و venv)."

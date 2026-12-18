@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Release notes from example/repo</title>
+  <id>tag:github.com,2008:https://github.com/example/repo/releases</id>
+  <updated>2024-10-17T10:00:00Z</updated>
+
+  <!-- 1. GitHub-style entry: only <updated>, no <published> -->
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v2.0.0</id>
+    <updated>2024-10-17T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/example/repo/releases/tag/v2.0.0"/>
+    <title>v2.0.0</title>
+    <content type="html">&lt;h2&gt;Highlights&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;New KV-cache&lt;/li&gt;&lt;/ul&gt;</content>
+    <author><name>maintainer</name></author>
+  </entry>
+
+  <!-- 2. Entry with published + updated and xhtml summary -->
+  <entry>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <title type="text">Paper: Efficient Attention</title>
+    <link rel="related" href="https://example.org/related"/>
+    <link href="https://example.org/papers/efficient-attention"/>
+    <published>2024-10-10T08:00:00+05:30</published>
+    <updated>2024-10-12T08:00:00Z</updated>
+    <summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">A <em>linear</em> attention variant.</div></summary>
+  </entry>
+</feed>
