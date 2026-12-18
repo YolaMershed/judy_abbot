@@ -141,7 +141,7 @@ def pick_diverse(rows: list, max_items: int, max_per_source: int) -> list:
 # Pre-releases are previews, not something to use yet: "v1.2rc1", "3.16.0 alpha 2", "2.0.0-beta".
 PRE_RELEASE_RE = re.compile(r"(?i)(?<![a-z])(rc|alpha|beta|dev|preview|nightly)\.?\d*(?![a-z])")
 VERSION_RE = re.compile(r"\d+\.\d+")
-# A model name alone is not a release ("Claude is down"); an announcement word is.
+# A model name alone is not a release ("Gemini is down"); an announcement word is.
 RELEASE_TOPICS = ("release_announcement(title)", "python_ecosystem(title)")
 
 

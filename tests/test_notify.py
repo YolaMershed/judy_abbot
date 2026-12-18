@@ -271,7 +271,7 @@ class TestFormatting(unittest.TestCase):
                                            '["+0 release_announcement(title)"]')))
         self.assertFalse(is_new_release(row("Fine-tuning Llama for X", "research",
                                             '["+0 release_announcement(title)"]')))  # a paper
-        self.assertFalse(is_new_release(row("Claude is down", "community",
+        self.assertFalse(is_new_release(row("Gemini is down", "community",
                                             '["+10 model_releases(title)"]')))     # name, no launch
         self.assertFalse(is_new_release(row("Agents in production", "lab_blog",
                                             '["+8 agents(title)"]')))
