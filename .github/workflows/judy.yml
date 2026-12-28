@@ -1,19 +1,18 @@
 # Runs Judy_Abbot every hour on GitHub's servers (no computer of yours needed).
 # State (the SQLite database) lives on the `data` branch, which is rewritten as a single
 # commit each run so the repository does not grow.
+#
+# Timing: GitHub skips most scheduled runs, so each run also starts the next one. The `next`
+# job waits in the `hourly-wait` environment (its wait timer is 57 minutes and uses no
+# runner), then dispatches this workflow. The cron is a backup that restarts a broken chain.
 name: Judy_Abbot hourly
 
 on:
   schedule:
-    - cron: "7 * * * *"      # every hour at :07 UTC (GitHub may start a few minutes late)
+    - cron: "7 * * * *"      # every hour at :07 UTC (backup; GitHub often skips these)
   workflow_dispatch:         # "Run workflow" button for a manual test
 
-permissions:
-  contents: write            # to save the database to the `data` branch
-
-concurrency:
-  group: judy
-  cancel-in-progress: false
+permissions: {}              # each job below asks only for what it needs
 
 env:
   TZ: Asia/Dubai             # "local time" for the briefing hour and Arabic dates
@@ -23,6 +22,11 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write        # to save the database to the `data` branch
+    concurrency:             # never two at once (they share the database)
+      group: judy
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -67,3 +71,25 @@ jobs:
           git add judy_abbot.db
           git commit -q -m "state $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+
+  next:
+    needs: run
+    if: always()             # keep the chain going even if this run failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: hourly-wait # the wait timer is set in repo Settings -> Environments
+    permissions:
+      actions: write         # to start the next run
+    steps:
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Only the newest run continues the chain, so extra runs never create a second one.
+          newest=$(gh run list --workflow judy.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ "$newest" = "$GITHUB_RUN_ID" ]; then
+            gh workflow run judy.yml --ref main
+          else
+            echo "Run $newest is newer and will start the next one."
+          fi

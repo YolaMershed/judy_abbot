@@ -268,8 +268,12 @@ Then test it: `python main.py collect --dry-run --source my_new_source`.
 
 ## Running on GitHub (no computer needed)
 
-`.github/workflows/judy.yml` runs `main.py run` every hour on GitHub's servers.
+`.github/workflows/judy.yml` runs `main.py run` about every hour on GitHub's servers.
 
+- GitHub skips many scheduled runs, so each run starts the next one after the wait timer of
+  the `hourly-wait` environment (57 minutes; repo Settings → Environments). The hourly cron is
+  only a backup. If that environment's timer is removed, runs repeat back to back.
+- To stop the bot: Actions tab → "Judy_Abbot hourly" → "..." → Disable workflow.
 - Secrets (repo Settings → Secrets and variables → Actions): `TELEGRAM_BOT_TOKEN`,
   `TELEGRAM_CHAT_ID` (comma-separated for several people), `GEMINI_API_KEY`.
 - The database is stored on the `data` branch (one commit, rewritten every run, so the
