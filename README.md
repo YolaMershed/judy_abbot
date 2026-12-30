@@ -93,14 +93,15 @@ header with weekday/date and an AI-written **خلاصة اليوم** (overview) 
 line) → **📌 باختصار** (5 one-sentence items) → **🆕 نماذج وإصدارات جديدة** (EVERY new model,
 library version and Python news item in the window, regardless of score; pre-releases such as
 rc/alpha are skipped; each line says what it is and what it is useful for) → 🔥 trending names
-→ 📚 up to 3 new terms. The AI editor also merges the same story reported by several sources
+→ 📚 up to 5 terms used in the message (repeated on purpose in later messages). The AI editor also merges the same story reported by several sources
 into one line ("+N مصادر").
 
 An item counts as a release if it is a stable library version (`release`), a trending model
 (`model_hub`), or a non-research item whose title has an announcement word or a model size
 (topic `release_announcement`) or is Python-ecosystem news (topic `python_ecosystem`).
 The model writes with a style guide (concrete facts, no filler phrases, names kept in
-English). `[ai] model` is tried once; if busy, `fallback_model` is used immediately.
+English). `[ai] model` is tried up to 3 times (it is often busy for a moment); then `fallback_model`
+is used. A model that already cost 4 minutes in a run is skipped for the rest of it.
 
 ## Briefings and alerts
 
@@ -139,14 +140,27 @@ If the token ever leaks, revoke it in @BotFather (`/revoke`) and update `.env`.
 
 ## Arabic AI explanations (Gemini API, free tier)
 
-Each item in a briefing/alert gets a learner-friendly Arabic explanation, English technical
-terms kept:
+Texts are written for a smart reader who is **not** an expert: every necessary term is explained
+inside the sentence, every time. Each paragraph follows one order: what happened → what it means
+in everyday words → the key number with its comparison → why it matters (only if the source says so).
 
-- ❓ **المشكلة** - the problem in plain words
-- 💡 **الفكرة** - what is proposed/released
-- 🎯 **لماذا يهمك** - why a practitioner might care
-- 📚 **مصطلحات جديدة** - short definitions of key terms, each taught **only once**
-  (remembered in the `glossary` table)
+Checks before anything is sent:
+
+- **Fact check:** `[ai] check_model` compares every claim and number with the source and corrects
+  what the source does not support (3 texts per request; about 20 free requests a day, then
+  `fallback_model`, which misses more). If no model answers, the texts are sent unchecked.
+- **Limits on numbers:** if the source says "up to N" or "at least N", the Arabic must say so too.
+  Rewritten once, then given to the fact check; if it is still wrong, only the title is sent.
+- **Careless text:** missing hamzas, or a paper with more than 3 numbers, is rewritten once.
+- **Research papers** have their own prompt (problem, what was tried, result, caveat) and a
+  separate API call. Summaries are stored up to 2500 characters so abstracts are not cut off.
+- **Foreign letters** (Chinese, Hebrew, ... glitches inside Arabic words): the item is rewritten
+  once; if it fails again, only its original title is sent. Persian look-alike letters are repaired.
+- **Thin source** (feed gave almost nothing but a title): one sentence plus a note that the
+  details are in the link. Numbers that are not in the source are rejected.
+
+`python scripts/compare_texts.py` rewrites recently sent items with the current prompt and saves a
+before/after file. It needs `GEMINI_API_KEY`, sends nothing and does not change the database.
 
 Facts about an item come **only from its title and feed summary**; term definitions may use
 general background knowledge. Changing the prompt? Bump `EXPLANATION_VERSION` in
@@ -279,5 +293,7 @@ Then test it: `python main.py collect --dry-run --source my_new_source`.
 - The database is stored on the `data` branch (one commit, rewritten every run, so the
   repository does not grow). Do not delete that branch - it remembers what was already sent.
 - `TZ: Asia/Dubai` in the workflow sets "local time" for the briefing hour. Change it there.
+- Send the last briefing again with new texts: Run workflow → tick "Send the last briefing again"
+  (or `python main.py briefing --resend`). The daily schedule does not change.
 - Test now: Actions tab → "Judy_Abbot hourly" → Run workflow. Use only one place at a time
   (GitHub or the Windows scheduled task), otherwise messages are sent twice.

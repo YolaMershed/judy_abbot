@@ -8,10 +8,18 @@ from test_notify import FakeClient, NOW, SETTINGS, add_item
 from judy_abbot.explainer import (
     EXPLANATION_VERSION,
     Explainer,
+    MAX_EXPLANATION_CHARS,
+    MAX_SECONDS_LOST_PER_MODEL,
+    THIN_SOURCE_NOTE,
     Explanation,
     Overview,
     Term,
     explain_and_store,
+    dropped_limit,
+    foreign_letters,
+    is_thin_source,
+    merged_range,
+    number_contexts,
     parse_explanations,
     parse_overview,
 )
@@ -145,7 +153,7 @@ class TestParseExplanations(unittest.TestCase):
         many_terms = [{"term": f"t{i}", "meaning": "م"} for i in range(10)]
         result = parse_explanations([entry("1", explanation="x" * 2000, terms=many_terms)],
                                     {"1": "k"})
-        self.assertLessEqual(len(result["k"].explanation), 520)
+        self.assertLessEqual(len(result["k"].explanation), MAX_EXPLANATION_CHARS)
         self.assertEqual(len(result["k"].terms), 3)
 
     def test_bad_terms_are_ignored(self):
@@ -190,6 +198,9 @@ class FakeExplainer:
         return {row["item_key"]: Explanation(f"عنوان <{row['item_key']}>", "جملة.", "فقرة.",
                                              [Term(t, f"تعريف {t}") for t in self.terms])
                 for row in rows}
+
+    def check_facts(self, rows, texts, about_by_source=None):
+        return texts
 
     def overview(self, rows, explanations):
         if self.fail or not explanations:
@@ -270,19 +281,19 @@ class TestExplanationsInNotifications(unittest.TestCase):
         self.assertIn("<b>1. Item a1</b>", self.client.sent[0][1])
         self.assertNotIn("صاغ النصوص", self.client.sent[0][1])
 
-    def test_terms_are_taught_once(self):
+    def test_terms_are_deduplicated_but_repeated_in_later_messages(self):
         add_item(self.storage, "a1", 30)
         add_item(self.storage, "a2", 29)   # same term again in the same briefing
         first = send_briefing(self.storage, self.client, "42", SETTINGS, now=NOW,
                               explainer=FakeExplainer())
-        self.assertEqual(first.new_terms, ["KV cache"])
+        self.assertEqual(first.terms_shown, ["KV cache"])
         self.assertEqual(self.client.sent[0][1].count("تعريف KV cache"), 1)
         self.assertEqual(sorted(first.item_keys_sent), ["a1", "a2"])  # glossary is not an item
 
         add_item(self.storage, "a3", 28)
         later = send_briefing(self.storage, self.client, "42", SETTINGS, now=NOW, force=True,
                               explainer=FakeExplainer(terms=("kv cache", "RAG")))
-        self.assertEqual(later.new_terms, ["RAG"])   # known term (any case) is skipped
+        self.assertEqual(later.terms_shown, ["kv cache", "RAG"])  # explained again
 
     def test_dry_run_does_not_mark_terms_as_taught(self):
         add_item(self.storage, "a1", 30)
@@ -313,7 +324,7 @@ class TestExplanationsInNotifications(unittest.TestCase):
         self.assertEqual(row["explanation_model"], f"fake-model|{EXPLANATION_VERSION}")
 
     def test_real_explainer_sends_only_public_fields(self):
-        add_item(self.storage, "a1", 30, title="Model X")
+        add_item(self.storage, "a1", 30, title="Model X", summary="A long enough summary. " * 10)
         rows = self.storage.unnotified_items(since="2026-01-01", min_score=0)
         client, opener = client_with(gemini_response(json.dumps([entry("1")], ensure_ascii=False)))
         result = Explainer(client).explain(rows, {"src_a": "وصف المصدر"})
@@ -321,8 +332,204 @@ class TestExplanationsInNotifications(unittest.TestCase):
         sent = json.loads(opener.requests[0].data)["contents"][0]["parts"][0]["text"]
         payload = json.loads(sent.split("\n", 1)[1])
         self.assertEqual(set(payload[0]), {"id", "title", "source", "source_description",
-                                           "category", "summary"})
+                                           "category", "summary", "thin_source"})
+        self.assertFalse(payload[0]["thin_source"])
         self.assertEqual(payload[0]["source_description"], "وصف المصدر")
+
+
+LONG = "A summary with enough real text to write from. " * 5
+
+
+class SequenceOpener:
+    """Returns one prepared model answer per call."""
+
+    def __init__(self, *answers):
+        self.answers, self.requests = list(answers), []
+
+    def __call__(self, request, timeout):
+        self.requests.append(request)
+        text = json.dumps(self.answers.pop(0), ensure_ascii=False)
+        return io.BytesIO(json.dumps(gemini_response(text)).encode("utf-8"))
+
+
+class TestTextChecks(unittest.TestCase):
+    def setUp(self):
+        self.storage = Storage(":memory:")
+        self.addCleanup(self.storage.close)
+
+    def explain(self, *answers):
+        opener = SequenceOpener(*answers)
+        client = GeminiClient(FAKE_KEY, "m", opener=opener, sleep=lambda s: None)
+        rows = self.storage.unnotified_items(since="2026-01-01", min_score=0)
+        return Explainer(client).explain(rows), opener
+
+    def test_foreign_letters(self):
+        for glitch in ["لل公众", "صותعت", "عיוوب", "привет"]:
+            with self.subTest(glitch=glitch):
+                self.assertTrue(foreign_letters(glitch))
+        self.assertEqual(foreign_letters("أُطلق نموذج GPT-6 «الجديد» بنسبة 73٪، café β µs"), "")
+
+    def test_persian_lookalikes_and_hidden_characters_are_repaired(self):
+        result = parse_explanations(
+            [entry("1", headline="العم\u06ccق \u06a9بير", brief="الط\u200bور")], {"1": "k"})
+        self.assertEqual(result["k"].headline, "العميق كبير")
+        self.assertEqual(result["k"].brief, "الطور")
+
+    def test_glitched_text_is_rewritten_only_for_that_item(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        add_item(self.storage, "a2", 20, summary=LONG)
+        result, opener = self.explain([entry("1"), entry("2", brief="متاح لل公众.")],
+                                      [entry("1", headline="عنوان سليم")])
+        self.assertEqual(result["a2"].headline, "عنوان سليم")
+        self.assertEqual(result["a1"].headline, "عنوان")
+        self.assertEqual(len(opener.requests), 2)
+
+    def test_text_that_fails_twice_is_left_out(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        bad = [entry("1", brief="صותعت")]
+        result, _ = self.explain(bad, bad)
+        self.assertEqual(result, {})
+
+    def test_thin_source_detection(self):
+        hn = ("Article URL: https://example.com/a-very-long-address/that-goes-on-and-on "
+              "Comments URL: https://news.ycombinator.com/item?id=1 Points: 158 # Comments: 243")
+        for summary, thin in [("", True), ("NumPy 2.6.0 release", True), (hn, True), (LONG, False)]:
+            with self.subTest(summary=summary):
+                self.assertEqual(is_thin_source({"summary": summary}), thin)
+
+    def test_thin_source_text_is_short_and_says_so(self):
+        add_item(self.storage, "a1", 30, title="v2.6.0", summary="NumPy 2.6.0 release")
+        result, _ = self.explain([entry("1", brief="صدر الإصدار 2.6.0.",
+                                        explanation="تخمين طويل عن السرعة.")])
+        self.assertEqual(result["a1"].explanation, f"صدر الإصدار 2.6.0. {THIN_SOURCE_NOTE}")
+
+    def test_invented_number_for_thin_source_is_rejected(self):
+        add_item(self.storage, "a1", 30, title="NumPy 2.6.0")
+        bad = [entry("1", brief="أسرع بنسبة 40%.")]
+        self.assertEqual(self.explain(bad, bad)[0], {})
+
+    def test_dropped_up_to_is_rewritten_with_the_reason(self):
+        add_item(self.storage, "a1", 30, summary=LONG + "It is up to 12.7 times faster.")
+        result, opener = self.explain([entry("1", brief="أسرع بـ 12.7 مرة.")],
+                                      [entry("1", brief="أسرع حتى 12.7 مرة.")])
+        self.assertEqual(result["a1"].brief, "أسرع حتى 12.7 مرة.")
+        sent = [json.loads(r.data)["contents"][0]["parts"][0]["text"] for r in opener.requests]
+        self.assertNotIn('"fix"', sent[0])
+        self.assertIn('"fix"', sent[1])
+
+    def test_dropped_limit(self):
+        source = "gains of up to 12.7 times and at least 80% less"
+        for text, expected in [("أسرع بـ 12.7 مرة", "حتى 12.7"), ("أسرع حتى 12.7 مرة", None),
+                               ("يصل التسريع إلى 12.7 مرة", None), ("النسخة 112.7", None),
+                               ("أقل بـ 80%", "80 على الأقل"), ("أقل بـ 80% على الأقل", None)]:
+            with self.subTest(text=text):
+                self.assertEqual(dropped_limit(text, source), expected)
+
+    def paper(self, **changes):
+        return {"id": "1", "headline": "عنوان", "brief": "نبذة.", "problem": "مشكلة.",
+                "tried": "تجربة.", "result": "نتيجة.", "caveat": "", **changes}
+
+    def test_paper_parts_are_joined_and_empty_caveat_is_skipped(self):
+        add_item(self.storage, "p1", 30, summary=LONG, category="research")
+        result, opener = self.explain([self.paper()])
+        self.assertEqual(result["p1"].explanation, "مشكلة. تجربة. نتيجة.")
+        self.assertEqual(len(opener.requests), 1)
+
+    def test_paper_with_many_numbers_is_rewritten_once_then_kept(self):
+        add_item(self.storage, "p1", 30, summary=LONG, category="research")
+        many = [self.paper(result="النتائج 10 و20 و30 و40 مع GPT-5.")]
+        result, opener = self.explain(many, many)
+        self.assertIn("40", result["p1"].explanation)
+        self.assertEqual(len(opener.requests), 2)
+
+    def test_missing_hamzas_are_rewritten(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        result, opener = self.explain([entry("1", explanation="اداة تفحص الانظمة قبل ان تعمل.")],
+                                      [entry("1", explanation="أداة تفحص الأنظمة قبل أن تعمل.")])
+        self.assertEqual(result["a1"].explanation, "أداة تفحص الأنظمة قبل أن تعمل.")
+        self.assertEqual(len(opener.requests), 2)
+
+    def test_papers_and_news_use_separate_calls(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        add_item(self.storage, "p1", 20, summary=LONG, category="research")
+        result, opener = self.explain([entry("1")], [self.paper()])
+        self.assertEqual(set(result), {"a1", "p1"})
+        self.assertEqual(len(opener.requests), 2)
+
+    def test_merged_range(self):
+        source = "An agent costs 1.3 to 2.9 times as much. A group costs 3.5 to 4.5 times. From 52% at start to 79%."
+        for text, expected in [("من 1.3 إلى 4.5 أضعاف", "1.3 - 4.5"), ("من 3.5 إلى 4.5", None),
+                               ("من 52% إلى 79%", None), ("بين 1.3 و2.9", None)]:
+            with self.subTest(text=text):
+                self.assertEqual(merged_range(text, source), expected)
+
+    def test_number_contexts(self):
+        row = {"title": "T", "summary": "It starts in 2.48 s. Others need 5 s."}
+        found = number_contexts(Explanation("عنوان", "أسرع بـ 2.48 ثانية.", "رقم 99."), row)
+        self.assertEqual([(n["number"], n["in_source"]) for n in found],
+                         [("2.48", "It starts in 2.48 s."), ("99", "(not in the source)")])
+
+    def check(self, *answers, brief="أسرع بثانيتين.", summary=LONG):
+        add_item(self.storage, "a1", 30, summary=summary)
+        rows = self.storage.unnotified_items(since="2026-01-01", min_score=0)
+        opener = SequenceOpener(*answers)
+        explainer = Explainer(GeminiClient(FAKE_KEY, "m", opener=opener, sleep=lambda s: None))
+        texts = {"a1": Explanation("عنوان", brief, "فقرة.", [Term("RAG", "بحث")])}
+        return explainer.check_facts(rows, texts), texts, opener
+
+    @staticmethod
+    def verdict(verdict, **texts):
+        return [{"id": "1", "claims": [{"claim": "أسرع", "source_quote": "", "meaning": "",
+                                        "verdict": verdict}],
+                 "headline": "", "brief": "", "explanation": "", **texts}]
+
+    def test_fact_check_keeps_correct_text(self):
+        result, texts, _ = self.check(self.verdict("ok"))
+        self.assertEqual(result, texts)
+
+    def test_fact_check_replaces_wrong_text_and_keeps_terms(self):
+        result, _, _ = self.check(self.verdict("wrong", headline="ع", brief="يبدأ خلال ثانيتين.",
+                                               explanation="ف."))
+        self.assertEqual(result["a1"].brief, "يبدأ خلال ثانيتين.")
+        self.assertEqual(result["a1"].terms, [Term("RAG", "بحث")])
+
+    def test_wrong_text_without_correction_is_left_out(self):
+        self.assertEqual(self.check(self.verdict("wrong"))[0], {})
+
+    def test_uncorrected_limit_is_left_out(self):
+        self.assertEqual(self.check(self.verdict("ok"), brief="أسرع 12 مرة.",
+                                    summary=LONG + "up to 12 times")[0], {})
+
+    def test_thin_source_is_not_fact_checked(self):
+        result, texts, opener = self.check(summary="")
+        self.assertEqual((result, opener.requests), (texts, []))
+
+    def test_checker_model_is_used_only_for_the_check(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        rows = self.storage.unnotified_items(since="2026-01-01", min_score=0)
+        writer, writer_opener = client_with(gemini_response(json.dumps([entry("1")])))
+        checker, checker_opener = client_with(gemini_response(json.dumps(self.verdict("ok"))))
+        explainer = Explainer(writer, checkers=(checker,))
+        texts = explainer.check_facts(rows, explainer.explain(rows))
+        self.assertEqual(set(texts), {"a1"})
+        self.assertEqual((len(writer_opener.requests), len(checker_opener.requests)), (1, 1))
+
+    def test_text_is_used_when_fact_check_fails(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        rows = self.storage.unnotified_items(since="2026-01-01", min_score=0)
+        busy, _ = client_with(error=http_error(400))
+        texts = {"a1": Explanation("عنوان", "نبذة.", "فقرة.")}
+        self.assertEqual(Explainer(busy).check_facts(rows, texts), texts)
+
+    def test_failing_model_is_skipped_after_time_budget(self):
+        add_item(self.storage, "a1", 30, summary=LONG)
+        busy, busy_opener = client_with(error=http_error(400))
+        good, _ = client_with(gemini_response(json.dumps([entry("1")], ensure_ascii=False)))
+        explainer = Explainer(busy, good)
+        explainer._seconds_lost[id(busy)] = MAX_SECONDS_LOST_PER_MODEL
+        rows = self.storage.unnotified_items(since="2026-01-01", min_score=0)
+        self.assertEqual(set(explainer.explain(rows)), {"a1"})
+        self.assertEqual(busy_opener.requests, [])
 
 
 if __name__ == "__main__":

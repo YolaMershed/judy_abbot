@@ -24,6 +24,7 @@ max_summary_points = 8
 enabled = true
 model = "gemini-3.8-flash"                 # better Arabic writing (free tier)
 fallback_model = "gemini-3.5-flash-lite"   # used if the main model is busy or fails
+check_model = "gemini-3.5-flash"           # compares each text with its source (about 20 free requests a day, then fallback_model)
 
 # Daily Telegram briefing:  python main.py briefing
 [briefing]

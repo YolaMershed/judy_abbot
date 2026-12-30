@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from .models import NewsItem, RawEntry, Source
 
-MAX_SUMMARY_CHARS = 1000
+MAX_SUMMARY_CHARS = 2500  # a full paper abstract: results and caveats come last
 UNTITLED = "(untitled)"
 
 TRACKING_PARAM_PREFIXES = ("utm_",)

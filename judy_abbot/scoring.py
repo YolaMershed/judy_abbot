@@ -15,6 +15,7 @@ from .normalize import utc_now_iso
 
 SUMMARY_ONLY_FACTOR = 0.5
 DEFAULT_MAX_SUMMARY_POINTS = 8.0
+MAX_SCORED_SUMMARY_CHARS = 1000  # long summaries must not gain points just by being long
 MATCH_IN_CHOICES = ("title", "summary", "both")
 
 
@@ -104,7 +105,7 @@ def load_interests(path: Path | str) -> Interests:
 
 def score_item(title: str, summary: str, category: str, interests: Interests) -> ScoreResult:
     title = title or ""
-    summary = summary or ""
+    summary = (summary or "")[:MAX_SCORED_SUMMARY_CHARS]
     reasons: list[str] = []
 
     score = interests.category_base.get(category, 0.0)

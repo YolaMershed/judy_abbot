@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "7 * * * *"      # every hour at :07 UTC (backup; GitHub often skips these)
   workflow_dispatch:         # "Run workflow" button for a manual test
+    inputs:
+      resend:
+        description: "Send the last briefing again, with new texts"
+        type: boolean
+        default: false
 
 permissions: {}              # each job below asks only for what it needs
 
@@ -21,7 +26,7 @@ env:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25      # the better model may need retries
     permissions:
       contents: write        # to save the database to the `data` branch
     concurrency:             # never two at once (they share the database)
@@ -47,6 +52,14 @@ jobs:
 
       - name: Run Judy_Abbot (collect, alerts, daily briefing)
         run: python main.py run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Send the last briefing again
+        if: inputs.resend
+        run: python main.py briefing --resend
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

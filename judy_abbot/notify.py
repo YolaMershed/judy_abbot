@@ -25,7 +25,7 @@ from .trends import Trend, find_trends
 
 MAX_TITLE_CHARS = 200
 TOP_ITEMS = 3
-MAX_TERMS_SHOWN = 3
+MAX_TERMS_SHOWN = 5
 MAX_TRENDS_SHOWN = 3
 TREND_REPEAT_DAYS = 7  # show the same trending name at most once a week
 SEPARATOR = "━━━━━━━━━━━━"
@@ -76,7 +76,7 @@ class NotifyResult:
     preview: list[str] = field(default_factory=list)  # message texts (dry run or sent)
     items_covered: int = 0          # qualified but not shown (briefing only)
     items_explained: int = 0        # items that got an AI explanation
-    new_terms: list[str] = field(default_factory=list)  # glossary terms taught
+    terms_shown: list[str] = field(default_factory=list)  # terms explained at the end
     trends: list[str] = field(default_factory=list)     # trending names shown
     skipped_reason: str | None = None
 
@@ -331,13 +331,13 @@ def build_messages(header: str, blocks: list[tuple[list[str], str]],
 
 # ---------- Sending ----------
 
-MAX_NEW_TERMS_PER_MESSAGE = MAX_TERMS_SHOWN
+def message_terms(rows: list, explanations: dict[str, Explanation]) -> list[tuple[str, Term]]:
+    """Terms used in this message, in item order, deduplicated: [(item_key, Term)].
 
-
-def new_terms(rows: list, explanations: dict[str, Explanation],
-              known: set[str]) -> list[tuple[str, Term]]:
-    """Terms not taught before, in item order, deduplicated: [(item_key, Term)]."""
-    seen, result = set(known), []
+    Terms explained in earlier messages are repeated on purpose: the reader is not
+    expected to remember them.
+    """
+    seen, result = set(), []
     for row in rows:
         exp = explanations.get(row["item_key"])
         for term in exp.terms if exp else []:
@@ -345,7 +345,7 @@ def new_terms(rows: list, explanations: dict[str, Explanation],
             if key not in seen:
                 seen.add(key)
                 result.append((row["item_key"], term))
-    return result[:MAX_NEW_TERMS_PER_MESSAGE]
+    return result[:MAX_TERMS_SHOWN]
 
 
 def _send_and_record(kind: str, header: str, blocks: list, storage: Storage, client,
@@ -360,11 +360,11 @@ def _send_and_record(kind: str, header: str, blocks: list, storage: Storage, cli
         result.item_keys_sent.extend(keys)
 
 
-def _footer_blocks(rows, explanations, storage, trends) -> tuple[list, list]:
+def _footer_blocks(rows, explanations, trends) -> tuple[list, list]:
     blocks = []
     if trends:
         blocks.append(([], format_trends(trends)))
-    terms = new_terms(rows, explanations, storage.known_term_keys())
+    terms = message_terms(rows, explanations)
     if terms:
         blocks.append(([], format_glossary(terms)))
     if explanations:
@@ -394,19 +394,23 @@ def _about(sources: dict[str, Source]) -> dict[str, str]:
 
 def send_briefing(storage: Storage, client, chat_id: str, settings: NotifySettings,
                   dry_run: bool = False, now: datetime | None = None,
-                  force: bool = False, explainer: Explainer | None = None,
+                  force: bool = False, resend: bool = False,
+                  explainer: Explainer | None = None,
                   sources: dict[str, Source] | None = None) -> NotifyResult:
     """Send one briefing that covers every qualifying item in the window.
 
     Items that qualify but don't make the cut (per-source cap / max_items) are
     marked 'briefing_covered', so they don't drip into later briefings. They
     remain in the database and visible with `python main.py top`.
+
+    `resend` sends the items of the last briefing again (e.g. after the texts were improved)
+    and leaves the daily schedule as it is.
     """
     now = now or datetime.now(timezone.utc)
     sources = sources or {}
     now_iso = now.isoformat(timespec="seconds")
 
-    if not dry_run and not force and briefing_sent_today(storage, now):
+    if not dry_run and not force and not resend and briefing_sent_today(storage, now):
         return NotifyResult(kind="briefing", skipped_reason="today's briefing was already sent")
 
     candidates = storage.unnotified_items(
@@ -422,7 +426,19 @@ def send_briefing(storage: Storage, client, chat_id: str, settings: NotifySettin
     selected |= {row["item_key"] for row in releases}
     covered = [row["item_key"] for row in candidates if row["item_key"] not in selected]
 
+    if resend:
+        again = storage.last_briefing_items()
+        if not again:
+            return NotifyResult(kind="briefing", skipped_reason="there is no briefing to resend")
+        rows = [r for r in again if r["score"] >= settings.briefing_min_score
+                ][:settings.briefing_max_items]
+        selected = {row["item_key"] for row in rows}
+        releases = [r for r in again if r["item_key"] not in selected]
+        covered = []
+
     shown_recently = storage.recently_shown_trends(cutoff_iso(TREND_REPEAT_DAYS * 24, now))
+    if resend:
+        shown_recently -= storage.last_briefing_trends()
     trends = [t for t in find_trends(storage, now=now) if t.key not in shown_recently]
 
     result = NotifyResult(kind="briefing", items_selected=len(rows) + len(releases),
@@ -441,7 +457,8 @@ def send_briefing(storage: Storage, client, chat_id: str, settings: NotifySettin
 
     local = now.astimezone()
     header = (f"📰 <b>موجز Judy_Abbot</b> · {ARABIC_WEEKDAYS[local.weekday()]} "
-              f"{local.day} {ARABIC_MONTHS[local.month - 1]}")
+              f"{local.day} {ARABIC_MONTHS[local.month - 1]}"
+              + (" · نسخة محدّثة" if resend else ""))
     if overview:
         header += f"\n\n<b>خلاصة اليوم:</b> {escape(overview.text)}"
     elif rows or releases:
@@ -480,21 +497,22 @@ def send_briefing(storage: Storage, client, chat_id: str, settings: NotifySettin
                     f"<i>كل الجديد من نماذج ومكتبات وأدوات Python، مهما كانت أهميته.</i>\n\n{text}")
         blocks.append(([row["item_key"]], text))
 
-    footer, terms = _footer_blocks(top + rest + releases, explanations, storage, trends)
+    footer, terms = _footer_blocks(top + rest + releases, explanations, trends)
     if footer:
         footer[0] = (footer[0][0], f"{SEPARATOR}\n{footer[0][1]}")
     blocks += footer
     result.trends = [t.name for t in trends[:MAX_TRENDS_SHOWN]]
-    result.new_terms = [t.term for _, t in terms]
+    result.terms_shown = [t.term for _, t in terms]
 
     _send_and_record("briefing", header, blocks, storage, client, chat_id, dry_run, now_iso, result)
     if not dry_run:  # reached only if every message was delivered
         storage.mark_notified(covered + sorted(duplicates), "briefing_covered", now_iso)
-        storage.record_briefing(now_iso, len(rows) + len(releases))
+        if not resend:
+            storage.record_briefing(now_iso, len(rows) + len(releases))
         if terms:
             storage.add_terms([(t.term.lower(), t.term, t.meaning, key, now_iso)
                                for key, t in terms])
-        if trends:
+        if trends and not resend:
             storage.record_trends_shown([t.key for t in trends[:MAX_TRENDS_SHOWN]], now_iso)
     return result
 
@@ -521,10 +539,10 @@ def send_alerts(storage: Storage, client, chat_id: str, settings: NotifySettings
     blocks = [([row["item_key"]], format_top_item(row, i, explanations.get(row["item_key"]),
                                                   sources.get(row["source_id"])))
               for i, row in enumerate(rows, start=1)]
-    terms = new_terms(rows, explanations, storage.known_term_keys())
+    terms = message_terms(rows, explanations)
     if terms:
         blocks.append(([], format_glossary(terms)))
-    result.new_terms = [t.term for _, t in terms]
+    result.terms_shown = [t.term for _, t in terms]
 
     _send_and_record("alert", header, blocks, storage, client, chat_id, dry_run, now_iso, result)
     if not dry_run and terms:

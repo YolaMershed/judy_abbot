@@ -42,11 +42,11 @@ class FakeClient:
 
 
 def add_item(storage, key, score, source="src_a", date=RECENT, title=None, url=None,
-             category="lab_blog"):
+             category="lab_blog", summary=""):
     item = NewsItem(
         item_key=key, source_id=source, source_name=f"Source {source}", category=category,
         title=title or f"Item {key}", url=url or f"https://example.com/{key}",
-        canonical_url=f"https://example.com/{key}", external_id=key, summary="",
+        canonical_url=f"https://example.com/{key}", external_id=key, summary=summary,
         author=None, published_at=date, published_raw=date, updated_at=None,
         collected_at=RECENT, content_hash=key,
     )
@@ -95,6 +95,29 @@ class TestBriefing(unittest.TestCase):
         self.assertIsNotNone(blocked.skipped_reason)
         self.assertEqual(len(self.client.sent), 1)
         self.assertEqual(self.briefing(force=True).item_keys_sent, ["a2"])
+
+    def test_resend_repeats_only_the_last_briefing(self):
+        add_item(self.storage, "a1", 30)
+        add_item(self.storage, "lib", 1, source="gh", title="pandas 3.1.1", category="release")
+        first = self.briefing()
+        add_item(self.storage, "new", 40)
+        later = NOW + timedelta(hours=2)
+        again = send_briefing(self.storage, self.client, "42", SETTINGS, now=later, resend=True)
+        self.assertEqual(sorted(again.item_keys_sent), sorted(first.item_keys_sent))
+        self.assertIn("نسخة محدّثة", self.client.sent[-1][1])
+        count = self.storage.conn.execute("SELECT COUNT(*) FROM briefings").fetchone()[0]
+        self.assertEqual(count, 1)
+        self.assertEqual(self.briefing(force=True).item_keys_sent, ["new"])  # still to come
+
+    def test_resend_without_a_briefing_is_skipped(self):
+        self.assertIsNotNone(self.briefing(resend=True).skipped_reason)
+
+    def test_cut_off_summary_is_completed(self):
+        add_item(self.storage, "a1", 30, summary="Short…")
+        add_item(self.storage, "a1", 30, summary="Short but now complete.")
+        add_item(self.storage, "a1", 30, summary="Another much longer text that must not replace it.")
+        row = self.storage.conn.execute("SELECT summary FROM items").fetchone()
+        self.assertEqual(row["summary"], "Short but now complete.")
 
     def test_leftovers_are_covered_not_dripped_into_next_briefing(self):
         for key, score in [("a1", 30), ("a2", 29), ("a3", 28), ("a4", 27)]:

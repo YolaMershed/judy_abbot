@@ -132,7 +132,8 @@ class Storage:
     def save_items(self, items: Iterable[NewsItem]) -> int:
         """Insert items, silently skipping duplicates. Returns the number inserted.
 
-        A duplicate is an item whose item_key OR canonical_url already exists.
+        A duplicate is an item whose item_key OR canonical_url already exists. A stored
+        summary that was cut off ("…") is completed when the feed now gives more of it.
         """
         placeholders = ", ".join("?" for _ in ITEM_COLUMNS)
         sql = (
@@ -145,6 +146,11 @@ class Storage:
                 values = asdict(item)
                 cursor = self.conn.execute(sql, [values[col] for col in ITEM_COLUMNS])
                 inserted += cursor.rowcount
+                if not cursor.rowcount:
+                    self.conn.execute(
+                        "UPDATE items SET summary = ?, content_hash = ? WHERE item_key = ? "
+                        "AND summary LIKE '%…' AND length(summary) < ?",
+                        (item.summary, item.content_hash, item.item_key, len(item.summary)))
         return inserted
 
     def record_run(
@@ -225,6 +231,13 @@ class Storage:
             (since, min_score, limit),
         ).fetchall()
 
+    def last_briefing_items(self) -> list[sqlite3.Row]:
+        """The items of the most recent briefing, best first."""
+        return self.conn.execute(
+            "SELECT i.* FROM items i JOIN notifications n USING (item_key) "
+            "WHERE n.kind = 'briefing' AND n.sent_at = (SELECT MAX(sent_at) FROM briefings) "
+            f"ORDER BY i.score DESC, {ITEM_DATE_SQL} DESC").fetchall()
+
     def mark_notified(self, item_keys: Iterable[str], kind: str, sent_at: str) -> None:
         with self.conn:
             self.conn.executemany(
@@ -252,6 +265,10 @@ class Storage:
     def recently_shown_trends(self, since: str) -> set[str]:
         return {row[0] for row in self.conn.execute(
             "SELECT trend_key FROM trends_shown WHERE shown_at >= ?", (since,))}
+
+    def last_briefing_trends(self) -> set[str]:
+        return {row[0] for row in self.conn.execute(
+            "SELECT trend_key FROM trends_shown WHERE shown_at = (SELECT MAX(sent_at) FROM briefings)")}
 
     def record_trends_shown(self, keys: Iterable[str], shown_at: str) -> None:
         with self.conn:

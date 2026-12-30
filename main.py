@@ -35,7 +35,7 @@ from judy_abbot.config import (
     ConfigError,
     load_sources,
 )
-from judy_abbot.explainer import Explainer, load_ai_settings
+from judy_abbot.explainer import Explainer, build_explainer, load_ai_settings
 from judy_abbot.gemini import GeminiClient, GeminiError
 from judy_abbot.notify import briefing_due, load_notify_settings, send_alerts, send_briefing
 from judy_abbot.scoring import load_interests, score_stored_items
@@ -90,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     briefing.add_argument("--dry-run", action="store_true", help="print it, do not send")
     briefing.add_argument("--force", action="store_true",
                           help="send even if a briefing was sent recently")
+    briefing.add_argument("--resend", action="store_true",
+                          help="send the items of the last briefing again, with current texts")
     briefing.add_argument("--no-ai", action="store_true", help="skip AI explanations")
 
     alerts = sub.add_parser("alerts", help="send alerts for very relevant new items")
@@ -220,11 +222,7 @@ def make_explainer(args) -> Explainer | None:
     if not api_key:
         print("Note: GEMINI_API_KEY is not set in .env - sending without AI explanations.")
         return None
-    if ai.fallback_model and ai.fallback_model != ai.model:
-        # Try the better model once (no waiting); if it is busy, use the fallback at once.
-        return Explainer(GeminiClient(api_key, ai.model, retry_delays=(), timeout=45),
-                         GeminiClient(api_key, ai.fallback_model))
-    return Explainer(GeminiClient(api_key, ai.model))
+    return build_explainer(api_key, ai)
 
 
 def _notify(args, sender) -> int:
@@ -264,7 +262,7 @@ def _notify(args, sender) -> int:
 
 
 def cmd_briefing(args) -> int:
-    return _notify(args, functools.partial(send_briefing, force=args.force))
+    return _notify(args, functools.partial(send_briefing, force=args.force, resend=args.resend))
 
 
 def cmd_alerts(args) -> int:
@@ -281,7 +279,7 @@ def cmd_run(args) -> int:
     with Storage(args.db) as storage:
         due = briefing_due(storage, settings)
     if due:
-        args.force = False
+        args.force = args.resend = False
         briefing_code = cmd_briefing(args)
     else:
         print("Briefing: not due yet (already sent today, or before the send hour).")
