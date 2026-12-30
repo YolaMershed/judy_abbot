@@ -722,9 +722,12 @@ def build_explainer(api_key: str, ai: AiSettings, skip_primary: bool = False) ->
 
 
 def explain_and_store(rows: list, storage, explainer: "Explainer | None", now_iso: str,
-                      about_by_source: dict[str, str] | None = None) -> dict[str, Explanation]:
+                      about_by_source: dict[str, str] | None = None,
+                      improve: bool = False) -> dict[str, Explanation]:
     """Explanations for rows: reuse stored ones (same format version), generate the rest.
 
+    `improve` also rewrites stored texts that did not come from the best model; the stored
+    text is kept when the rewrite fails.
     Never raises: if every model fails, the items are simply sent without explanation.
     """
     explanations: dict[str, Explanation] = {}
@@ -736,7 +739,9 @@ def explain_and_store(rows: list, storage, explainer: "Explainer | None", now_is
         if parsed:
             explanations[row["item_key"]] = parsed
 
-    missing = [row for row in rows if row["item_key"] not in explanations]
+    best = f"{explainer.model}|{EXPLANATION_VERSION}" if explainer else ""
+    missing = [row for row in rows if row["item_key"] not in explanations
+               or (improve and row["explanation_model"] != best)]
     if not missing or explainer is None:
         return explanations
     for start in range(0, len(missing), ITEMS_PER_CALL):

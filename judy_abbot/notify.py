@@ -444,7 +444,7 @@ def send_briefing(storage: Storage, client, chat_id: str, settings: NotifySettin
     result = NotifyResult(kind="briefing", items_selected=len(rows) + len(releases),
                           items_covered=len(covered))
     explanations = explain_and_store(rows + releases, storage, explainer, now_iso,
-                                     _about(sources))
+                                     _about(sources), improve=resend)
     result.items_explained = len(explanations)
     overview = (explainer.overview(rows + releases, explanations)
                 if explainer and explanations else None)

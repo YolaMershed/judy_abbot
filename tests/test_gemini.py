@@ -222,6 +222,24 @@ class TestExplainerFallback(unittest.TestCase):
         row = storage.conn.execute("SELECT explanation_model FROM items").fetchone()
         self.assertEqual(row[0], f"test-model|{EXPLANATION_VERSION}")
 
+    def test_improve_rewrites_only_texts_of_weaker_models(self):
+        storage = Storage(":memory:")
+        self.addCleanup(storage.close)
+        old = Explanation("قديم", "قديم.", "قديم.", []).to_json()
+        for key, model in (("weak", "lite"), ("best", "fake-model")):
+            add_item(storage, key, 30)
+            storage.save_explanations([(old, f"{model}|{EXPLANATION_VERSION}", "t", key)])
+        rows = storage.unnotified_items(since="2026-01-01", min_score=0)
+        kept = explain_and_store(rows, storage, FakeExplainer(fail=True), "t", improve=True)
+        self.assertEqual({e.headline for e in kept.values()}, {"قديم"})  # failure: old texts
+        explainer = FakeExplainer()
+        self.assertEqual(explain_and_store(rows, storage, explainer, "t")["weak"].headline, "قديم")
+        self.assertEqual(explainer.calls, [])  # a normal run reuses both
+        result = explain_and_store(rows, storage, explainer, "t", improve=True)
+        self.assertEqual(explainer.calls, [["weak"]])
+        self.assertNotEqual(result["weak"].headline, "قديم")
+        self.assertEqual(result["best"].headline, "قديم")
+
     def test_all_models_fail_returns_nothing(self):
         storage = Storage(":memory:")
         self.addCleanup(storage.close)
